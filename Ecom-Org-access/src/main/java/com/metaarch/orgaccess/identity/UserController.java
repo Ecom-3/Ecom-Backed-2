@@ -22,7 +22,7 @@ public class UserController {
 
   @PostMapping
   @ResponseStatus(HttpStatus.CREATED)
-  @PreAuthorize("hasRole('SUPER_ADMIN')")
+  @PreAuthorize("hasAnyRole('SUPER_ADMIN','LOCATION_ADMIN')")
   public UserSummary create(@Valid @RequestBody UserCreateRequest request, Authentication authentication) {
     UserAccount user = authentication.getAuthorities().stream().anyMatch(a -> a.getAuthority().equals("ROLE_LOCATION_ADMIN"))
         ? identities.createManagedStoreManager(request, authentication.getName())
@@ -31,7 +31,7 @@ public class UserController {
   }
 
   @GetMapping
-  @PreAuthorize("hasRole('SUPER_ADMIN')")
+  @PreAuthorize("hasAnyRole('SUPER_ADMIN','LOCATION_ADMIN')")
   public java.util.List<IdentityService.StaffSummary> list(Authentication authentication) {
     return identities.listStaff(authentication.getName());
   }
@@ -61,7 +61,7 @@ public class UserController {
     boolean locationAdmin = authentication.getAuthorities().stream()
         .anyMatch(authority -> authority.getAuthority().equals("ROLE_LOCATION_ADMIN"));
     if (locationAdmin) identities.resetLocationManagedStaffPassword(id, request.newPassword(), authentication.getName());
-    else identities.resetStoreManagerPassword(id, request.newPassword(), authentication.getName());
+    else identities.resetSuperAdminManagedStaffPassword(id, request.newPassword(), authentication.getName());
   }
 
   @PutMapping("/me/password")

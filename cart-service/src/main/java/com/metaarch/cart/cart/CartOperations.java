@@ -57,10 +57,25 @@ public class CartOperations {
 
   private boolean matchesCheckoutSnapshot(Cart cart, CheckoutCartRequest request) {
     if (!cart.getStoreId().equals(request.storeId())) return false;
-    var expected=cart.getItems().stream().filter(i -> i.getStatus()==CartItemStatus.ACTIVE)
-      .map(i -> new CheckoutCartRequest.Line(i.getProductId(),i.getVariantId(),i.getQuantity())).toList();
-    return !expected.isEmpty() && expected.size()==request.items().size()
-      && new HashSet<>(request.items()).size()==request.items().size()
-      && new HashSet<>(expected).equals(new HashSet<>(request.items()));
+    try {
+      var expected=aggregate(cart.getItems().stream().filter(i -> i.getStatus()==CartItemStatus.ACTIVE)
+          .map(i -> new CheckoutCartRequest.Line(i.getProductId(),i.getVariantId(),i.getQuantity())).toList());
+      return !expected.isEmpty() && expected.equals(aggregate(request.items()));
+    } catch (IllegalArgumentException invalidLines) {
+      return false;
+    }
   }
+
+  private Map<LineKey,Integer> aggregate(List<CheckoutCartRequest.Line> lines) {
+    if (lines==null) throw new IllegalArgumentException("Missing checkout lines");
+    var quantities=new HashMap<LineKey,Integer>();
+    for (var line:lines) {
+      if (line==null || line.productId()==null || line.quantity()==null || line.quantity()<1) throw new IllegalArgumentException("Invalid checkout line");
+      var key=new LineKey(line.productId(),line.variantId());
+      try { quantities.merge(key,line.quantity(),Math::addExact); }
+      catch (ArithmeticException overflow) { throw new IllegalArgumentException("Checkout quantity is too large",overflow); }
+    }
+    return quantities;
+  }
+  private record LineKey(UUID productId,UUID variantId) { }
 }

@@ -37,6 +37,29 @@ public class PaymentService {
     return PaymentResponse.from(findByOrder(orderId));
   }
 
+  @Transactional(readOnly = true)
+  public List<PaymentResponse> listForAdministrators() {
+    return payments.findTop500ByOrderByCreatedAtDesc().stream().map(PaymentResponse::from).toList();
+  }
+
+  @Transactional
+  public PaymentResponse recordPendingPayment(ManualPendingPaymentRequest request) {
+    var existing=payments.findByOrderId(request.orderId());
+    if(existing.isPresent()) {
+      Payment payment=existing.get();
+      if(payment.getCustomerId().equals(request.customerId())
+          && payment.getAmount().compareTo(request.amount())==0
+          && payment.getCurrency().equalsIgnoreCase(request.currency().trim())
+          && payment.getPaymentMethod()==request.paymentMethod()) return PaymentResponse.from(payment);
+      throw new InvalidPaymentStateException("A payment already exists for this order with different details.");
+    }
+    Payment payment=new Payment(request.orderId(),request.customerId(),nextPaymentReference(),money(request.amount()),normalizeCurrency(request.currency()),request.paymentMethod());
+    payment.addTransaction(new PaymentTransaction(nextTransactionReference(),TransactionType.AUTHORIZE,payment.getAmount(),TransactionStatus.PENDING));
+    Payment saved=payments.save(payment);
+    events.publish(PaymentEventType.PAYMENT_INITIATED,saved);
+    return PaymentResponse.from(saved);
+  }
+
   @Transactional
   public PaymentResponse processDemoPayment(UUID paymentId, ProcessDemoPaymentRequest request) {
     throw new InvalidPaymentStateException("Demo settlement is disabled. Verified payment-provider confirmation is required.");

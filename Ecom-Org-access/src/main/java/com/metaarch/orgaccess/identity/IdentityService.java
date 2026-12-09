@@ -50,6 +50,18 @@ public class IdentityService {
   }
 
   @Transactional(readOnly = true)
+  public UserAccount requireUserByUsernameOrEmail(String login) {
+    String identifier = login == null ? "" : login.trim();
+    UserAccount user = users.findByUsernameIgnoreCase(identifier)
+        .or(() -> users.findByEmailIgnoreCase(identifier))
+        .orElseThrow(() -> new UsernameNotFoundException("User not found: " + identifier));
+    if (!user.isEnabled() || user.isLocked()) {
+      throw new UsernameNotFoundException("User is disabled or locked: " + identifier);
+    }
+    return user;
+  }
+
+  @Transactional(readOnly = true)
   public List<GrantedAuthority> authorities(UserAccount user) {
     Set<GrantedAuthority> result = new HashSet<>();
     user.getRoles().forEach(role -> addRole(result, role));
@@ -335,6 +347,40 @@ public class IdentityService {
     user.setPasswordHash(passwordEncoder.encode(newPassword));
     user.incrementTokenVersion();
     auditLogs.save(new AuditLog(actor, "RESET_STORE_MANAGER_PASSWORD", user.getUsername()));
+  }
+
+  @Transactional
+  public void resetSuperAdminManagedStaffPassword(Long id, String newPassword, String actor) {
+    UserAccount user = users.findWithRolesById(id)
+        .orElseThrow(() -> new UsernameNotFoundException("User not found"));
+    List<Membership> accountMemberships = memberships.findByUserId(id);
+    Set<String> membershipRoles = accountMemberships.stream().map(m -> m.getRole().getName())
+        .collect(java.util.stream.Collectors.toSet());
+    Set<String> accountRoles = user.getRoles().stream().map(Role::getName)
+        .collect(java.util.stream.Collectors.toSet());
+    boolean eligibleStaffRole = membershipRoles.size() == 1
+        && Set.of("GLOBAL_ADMIN", "LOCATION_ADMIN", "STORE_MANAGER").contains(membershipRoles.iterator().next());
+    boolean correctlyAssigned = !accountMemberships.isEmpty()
+        && accountRoles.equals(membershipRoles)
+        && accountMemberships.stream().allMatch(membership ->
+            "metaarch-commerce".equalsIgnoreCase(membership.getOrganizationId())
+                && ("GLOBAL_ADMIN".equals(membership.getRole().getName())
+                    || (membership.getLocationId() != null && !membership.getLocationId().isBlank()
+                        && ("LOCATION_ADMIN".equals(membership.getRole().getName())
+                            || (membership.getStoreId() != null && !membership.getStoreId().isBlank())))));
+    if (!eligibleStaffRole || !correctlyAssigned) {
+      throw new org.springframework.security.access.AccessDeniedException(
+          "Only assigned Global Admin, Location Admin, and Store Manager accounts can be reset here");
+    }
+    user.setPasswordHash(passwordEncoder.encode(newPassword));
+    user.incrementTokenVersion();
+    String role = membershipRoles.iterator().next();
+    String action = switch (role) {
+      case "GLOBAL_ADMIN" -> "RESET_GLOBAL_ADMIN_PASSWORD";
+      case "LOCATION_ADMIN" -> "RESET_LOCATION_ADMIN_PASSWORD";
+      default -> "RESET_STORE_MANAGER_PASSWORD";
+    };
+    auditLogs.save(new AuditLog(actor, action, user.getUsername()));
   }
 
   @Transactional

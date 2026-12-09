@@ -1,5 +1,5 @@
 server:
-  port: 53317
+  port: ${SERVER_PORT:53317}
 spring:
   profiles:
     active: prod

@@ -15,6 +15,15 @@ public class PaymentController {
     return Map.of("processingEnabled", false, "reason", "Payments are unavailable until a verified provider is configured.");
   }
 
+  @org.springframework.security.access.prepost.PreAuthorize("@paymentAccess.administrator()")
+  @GetMapping("/admin") public List<PaymentResponse> listForAdministrators() { return service.listForAdministrators(); }
+
+  @org.springframework.security.access.prepost.PreAuthorize("@paymentAccess.administrator()")
+  @PostMapping("/admin") public ResponseEntity<PaymentResponse> recordPending(@Valid @RequestBody ManualPendingPaymentRequest request) {
+    PaymentResponse payment=service.recordPendingPayment(request);
+    return ResponseEntity.created(URI.create("/api/v1/payments/"+payment.id())).body(payment);
+  }
+
   @org.springframework.security.access.prepost.PreAuthorize("false")
   @PostMapping public ResponseEntity<PaymentResponse> initiate(@Valid @RequestBody InitiatePaymentRequest request) { PaymentResponse payment = service.initiate(request); return ResponseEntity.created(URI.create("/api/v1/payments/" + payment.id())).body(payment); }
   @org.springframework.security.access.prepost.PreAuthorize("@paymentAccess.owner(#paymentId)")

@@ -20,11 +20,15 @@ public class CheckoutReservations {
     if (event==null || event.action()==null || event.orderId()==null || event.childId()==null || event.customerId()==null || event.storeId()==null
         || event.storeId().isBlank() || event.lines()==null || event.lines().isEmpty()
         || !Set.of("RESERVE","RELEASE","CONFIRM").contains(event.action())) throw new IllegalArgumentException("Invalid reservation command");
-    var sorted=event.lines().stream().sorted(Comparator.comparing(line -> line.productId()+":"+line.variantId())).toList();
-    Set<String> identities=new HashSet<>();
-    for (var line : sorted) {
-      if (line.productId()==null || line.quantity()<1 || !identities.add(line.productId()+":"+line.variantId())) throw new IllegalArgumentException("Invalid reservation line");
+    var quantities=new HashMap<LineKey,Integer>();
+    for (var line:event.lines()) {
+      if(line==null || line.productId()==null || line.quantity()<1) throw new IllegalArgumentException("Invalid reservation line");
+      try { quantities.merge(new LineKey(line.productId(),line.variantId()),line.quantity(),Math::addExact); }
+      catch(ArithmeticException overflow) { throw new IllegalArgumentException("Reservation quantity is too large",overflow); }
     }
+    var sorted=quantities.entrySet().stream()
+        .map(entry -> new CheckoutInventoryEvent.Line(entry.getKey().productId(),entry.getKey().variantId(),entry.getValue()))
+        .sorted(Comparator.comparing(line -> line.productId()+":"+line.variantId())).toList();
     String hash;
     try { hash=SyncAuthentication.digest(mapper.writeValueAsBytes(List.of(event.orderId(),event.customerId(),event.storeId(),sorted))); }
     catch (Exception failure) { throw new IllegalArgumentException("Cannot serialize reservation",failure); }
@@ -93,5 +97,6 @@ public class CheckoutReservations {
     jdbc.update("INSERT INTO checkout_reservation_audit(id,child_id,previous_state,next_state) VALUES (?,?,?,?)",UUID.randomUUID().toString(),child.toString(),previous,next);
   }
   private record Stock(byte[] id,int quantity,int available,String status) { }
+  private record LineKey(UUID productId,UUID variantId) { }
   static byte[] bytes(UUID id) { return ByteBuffer.allocate(16).putLong(id.getMostSignificantBits()).putLong(id.getLeastSignificantBits()).array(); }
 }

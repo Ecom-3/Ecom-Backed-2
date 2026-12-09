@@ -15,7 +15,7 @@ public class DatabaseUserDetailsService implements UserDetailsService {
 
   @Override
   public UserDetails loadUserByUsername(String username) throws UsernameNotFoundException {
-    UserAccount user = identities.requireUser(username);
+    UserAccount user = identities.requireUserByUsernameOrEmail(username);
     return User.withUsername(user.getUsername())
         .password(user.getPasswordHash() == null ? "{noop}" : user.getPasswordHash())
         .authorities(identities.authorities(user))

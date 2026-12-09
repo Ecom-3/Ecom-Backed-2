@@ -12,7 +12,14 @@ public class CustomerProfileController {
     catch (org.springframework.web.server.ResponseStatusException error) {
       if (error.getStatusCode() != HttpStatus.NOT_FOUND || !(auth instanceof org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken jwt)) throw error;
       String customerId = jwt.getToken().getClaimAsString("customerId");
-      return new ProfileResponse(customerId == null ? null : java.util.UUID.fromString(customerId), auth.getName(), null, null, null, null, null, null, null, null);
+      java.util.UUID profileId = customerId == null
+          ? java.util.UUID.nameUUIDFromBytes(("profile:" + auth.getName()).getBytes(java.nio.charset.StandardCharsets.UTF_8))
+          : java.util.UUID.fromString(customerId);
+      String name = jwt.getToken().getClaimAsString("name");
+      String phone = jwt.getToken().getClaimAsString("phone");
+      String email = jwt.getToken().getClaimAsString("email");
+      return new ProfileResponse(profileId, auth.getName(), name == null ? auth.getName() : name,
+          phone, email, null, null, null, null, null);
     }
   }
   @PutMapping("/me") ProfileResponse save(Authentication auth, @Valid @RequestBody ProfileRequest request) { String id = auth instanceof org.springframework.security.oauth2.server.resource.authentication.JwtAuthenticationToken jwt ? jwt.getToken().getClaimAsString("customerId") : null; return service.upsert(auth.getName(), request, id == null ? null : java.util.UUID.fromString(id)); }

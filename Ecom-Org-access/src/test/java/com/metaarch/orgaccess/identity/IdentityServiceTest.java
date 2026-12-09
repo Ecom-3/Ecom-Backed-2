@@ -44,6 +44,15 @@ class IdentityServiceTest {
   }
 
   @Test
+  void requiresUserByEmailIgnoringCaseAndWhitespace() {
+    UserAccount user = user("alice");
+    when(users.findByUsernameIgnoreCase("Alice@Example.com")).thenReturn(Optional.empty());
+    when(users.findByEmailIgnoreCase("Alice@Example.com")).thenReturn(Optional.of(user));
+
+    assertThat(service.requireUserByUsernameOrEmail(" Alice@Example.com ")).isSameAs(user);
+  }
+
+  @Test
   void resetsOnlyAssignedStoreManagerPasswordAndRevokesExistingSessions() {
     UserAccount target = user("manager");
     target.getRoles().add(role("STORE_MANAGER", "ORDER_READ"));

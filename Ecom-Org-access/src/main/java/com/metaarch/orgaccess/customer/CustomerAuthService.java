@@ -128,11 +128,26 @@ public class CustomerAuthService {
     return Map.of(MESSAGE,"Email verified. You can now log in.");
   }
   public Object login(CustomerAuthController.Login input) {
-    boolean byMobile=!input.email().contains("@");
-    String identifier=byMobile?mobile(input.email()):email(input.email()); rate("login:"+identifier,10);
-    List<Map<String,Object>> rows=byMobile
-      ?db.queryForList("SELECT u.user_id AS id,u.password_hash,u.email_verified,u.enabled,u.locked FROM app_customers u WHERE REGEXP_REPLACE(u.mobile,'[^0-9]','') IN (?,?)",identifier.substring(1),identifier.substring(3))
-      :db.queryForList("SELECT u.user_id AS id,u.password_hash,u.email_verified,u.enabled,u.locked FROM app_customers u WHERE LOWER(u.email)=?",identifier);
+    String candidate=input.email().trim();
+    String identifier=candidate.toLowerCase(Locale.ROOT);
+    rate("login:"+identifier,10);
+    List<Map<String,Object>> rows;
+    if (candidate.contains("@")) {
+      rows=db.queryForList("SELECT u.user_id AS id,u.password_hash,u.email_verified,u.enabled,u.locked FROM app_customers u WHERE LOWER(u.email)=?",identifier);
+      if (rows.isEmpty()) {
+        rows=db.queryForList("SELECT u.user_id AS id,u.password_hash,u.email_verified,u.enabled,u.locked FROM app_customers u WHERE LOWER(u.username)=?",identifier);
+      }
+    } else {
+      rows=db.queryForList("SELECT u.user_id AS id,u.password_hash,u.email_verified,u.enabled,u.locked FROM app_customers u WHERE LOWER(u.username)=?",identifier);
+      if (rows.isEmpty()) {
+        try {
+          String phone=mobile(candidate);
+          rows=db.queryForList("SELECT u.user_id AS id,u.password_hash,u.email_verified,u.enabled,u.locked FROM app_customers u WHERE REGEXP_REPLACE(u.mobile,'[^0-9]','') IN (?,?)",phone.substring(1),phone.substring(3));
+        } catch (ResponseStatusException invalidPhoneOrUnknownUsername) {
+          rows=List.of();
+        }
+      }
+    }
     Map<String,Object> user=rows.size()!=1?null:rows.get(0);
     String hash=user==null?dummyHash:(String)user.get("password_hash");
     boolean matches=passwords.matches(input.password(),hash==null?dummyHash:hash);
